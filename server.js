@@ -10,32 +10,36 @@ const PORT = process.env.PORT || 3000;
 const queue = [];
 const profiles = new Map();
 const partners = new Map();
-// Block records are keyed by the browser's clientKey, not temporary socket IDs.
-const blocked = new Map();
+const blocked = new Map(); // clientKey -> Set of blocked clientKeys
 const lastMessageAt = new Map();
 
 app.use(express.static(path.join(__dirname, 'public')));
-app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
 function removeFromQueue(id) {
   const i = queue.findIndex(entry => entry.id === id);
   if (i !== -1) queue.splice(i, 1);
 }
-function isBlocked(a, b) {
-  const aKey = profiles.get(a)?.clientKey;
-  const bKey = profiles.get(b)?.clientKey;
-  if (!aKey || !bKey) return false;
-  return blocked.get(aKey)?.has(bKey) || blocked.get(bKey)?.has(aKey) || false;
-}
+
 function accepts(searcher, candidateProfile) {
   return searcher.mode !== 'oshi' || candidateProfile.oshi === searcher.targetOshi;
 }
+
+function isBlocked(a, b) {
+  const aKey = profiles.get(a)?.clientKey;
+  const bKey = profiles.get(b)?.clientKey;
+  return !!(aKey && bKey &&
+    (blocked.get(aKey)?.has(bKey) || blocked.get(bKey)?.has(aKey)));
+}
+
 function canPair(a, b, mode, targetOshi) {
-  if (a === b || !profiles.has(a) || !profiles.has(b) || partners.has(a) || partners.has(b) || isBlocked(a, b)) return false;
+  if (a === b || !profiles.has(a) || !profiles.has(b) ||
+      partners.has(a) || partners.has(b) || isBlocked(a, b)) return false;
   if (mode === 'oshi') return profiles.get(b).oshi === targetOshi;
   return true;
 }
+
 function enqueue(socket, options = {}) {
   const profile = profiles.get(socket.id);
   if (!profile) return;
@@ -43,7 +47,10 @@ function enqueue(socket, options = {}) {
   const mode = options.mode === 'oshi' ? 'oshi' : 'random';
   const targetOshi = String(options.targetOshi || '');
   const search = { id: socket.id, mode, targetOshi };
-  const index = queue.findIndex(entry => canPair(socket.id, entry.id, mode, targetOshi) && accepts(search, profiles.get(entry.id)) && accepts(entry, profile));
+  const index = queue.findIndex(entry =>
+    canPair(socket.id, entry.id, mode, targetOshi) &&
+    accepts(search, profiles.get(entry.id)) &&
+    accepts(entry, profile));
   if (index === -1) {
     queue.push(search);
     socket.emit('searching');
@@ -54,9 +61,18 @@ function enqueue(socket, options = {}) {
   partners.set(peerId, socket.id);
   const peer = profiles.get(peerId);
   const own = profiles.get(socket.id);
-  io.to(socket.id).emit('matched', { peerLabel: peer.nickname, peerOshi: peer.oshi, peerKey: peer.clientKey });
-  io.to(peerId).emit('matched', { peerLabel: own.nickname, peerOshi: own.oshi, peerKey: own.clientKey });
+  io.to(socket.id).emit('matched', {
+    peerLabel: peer.nickname,
+    peerKey: peer.clientKey,
+    peerOshi: peer.oshi
+  });
+  io.to(peerId).emit('matched', {
+    peerLabel: own.nickname,
+    peerKey: own.clientKey,
+    peerOshi: own.oshi
+  });
 }
+
 function endChat(id, notifyPeer = true) {
   removeFromQueue(id);
   const peerId = partners.get(id);
@@ -73,12 +89,18 @@ io.on('connection', socket => {
     const nickname = String(data?.nickname || '').trim().replace(/[<>]/g, '').slice(0, 12);
     const allowed = ['후쿠하라 타몬','사카구치 오우리','타치바나 케이토','이시바시 나츠키','카이 린타로','키노시타 우타게','이노우에 아스카','기타/여러명'];
     const oshi = allowed.includes(data?.oshi) ? data.oshi : '기타/여러명';
-    const clientKey = String(data?.clientKey || '').slice(0, 100);
-    if (!nickname || !clientKey) { socket.emit('notice', '닉네임 또는 접속 정보가 올바르지 않습니다.'); return; }
+    const clientKey = String(data?.clientKey || '').slice(0, 80);
+    if (!nickname) { socket.emit('notice', '닉네임을 입력해 주세요.'); return; }
+    if (!/^[a-zA-Z0-9_-]{12,80}$/.test(clientKey)) {
+      socket.emit('notice', '브라우저 식별 정보를 확인할 수 없습니다. 새로고침 후 다시 시도해 주세요.');
+      return;
+    }
     profiles.set(socket.id, { nickname, oshi, clientKey });
+    const incoming = Array.isArray(data?.blockedKeys) ? data.blockedKeys : [];
     const saved = blocked.get(clientKey) || new Set();
-    const fromBrowser = Array.isArray(data?.blockedKeys) ? data.blockedKeys.filter(x => typeof x === 'string').slice(0, 500) : [];
-    fromBrowser.forEach(key => saved.add(key));
+    incoming.slice(0, 500).forEach(key => {
+      if (typeof key === 'string' && /^[a-zA-Z0-9_-]{12,80}$/.test(key) && key !== clientKey) saved.add(key);
+    });
     blocked.set(clientKey, saved);
     socket.emit('profile-ok');
   });
@@ -89,38 +111,51 @@ io.on('connection', socket => {
   socket.on('message', data => {
     const peerId = partners.get(socket.id);
     const text = String(data?.text || '').trim().slice(0, 500);
-    const sender = profiles.get(socket.id);
-    if (!peerId || !text || !sender) return;
+    if (!peerId || !text) return;
     const now = Date.now();
     if (now - (lastMessageAt.get(socket.id) || 0) < 650) return;
     lastMessageAt.set(socket.id, now);
-    const payload = { nickname: sender.nickname, text, oshi: sender.oshi };
-    socket.emit('message', { ...payload, from: 'me' });
-    io.to(peerId).emit('message', { ...payload, from: 'peer' });
+    const sender = profiles.get(socket.id);
+    const nickname = sender?.nickname || '익명';
+    const oshi = sender?.oshi || '기타/여러명';
+    socket.emit('message', { nickname, text, oshi, from: 'me' });
+    io.to(peerId).emit('message', { nickname, text, oshi, from: 'peer' });
   });
 
   socket.on('leave', () => endChat(socket.id, true));
+
   socket.on('block', () => {
     const peerId = partners.get(socket.id);
-    const own = profiles.get(socket.id);
-    const peer = profiles.get(peerId);
-    if (own && peer) {
-      if (!blocked.has(own.clientKey)) blocked.set(own.clientKey, new Set());
-      blocked.get(own.clientKey).add(peer.clientKey);
+    const ownKey = profiles.get(socket.id)?.clientKey;
+    const peerKey = profiles.get(peerId)?.clientKey;
+    if (ownKey && peerKey) {
+      const list = blocked.get(ownKey) || new Set();
+      list.add(peerKey);
+      blocked.set(ownKey, list);
+      socket.emit('blocked-list-updated', Array.from(list));
     }
     endChat(socket.id, true);
   });
+
   socket.on('unblock', data => {
-    const own = profiles.get(socket.id);
-    const peerKey = String(data?.peerKey || '').slice(0, 100);
-    if (own && peerKey) blocked.get(own.clientKey)?.delete(peerKey);
+    const ownKey = profiles.get(socket.id)?.clientKey;
+    const peerKey = String(data?.peerKey || '');
+    if (!ownKey || !/^[a-zA-Z0-9_-]{12,80}$/.test(peerKey)) return;
+    blocked.get(ownKey)?.delete(peerKey);
+    socket.emit('blocked-list-updated', Array.from(blocked.get(ownKey) || []));
   });
+
   socket.on('report', data => {
     const peerId = partners.get(socket.id);
     const reason = String(data?.reason || '').trim().slice(0, 300);
-    console.warn('[REPORT]', { reporter: profiles.get(socket.id)?.nickname || 'unknown', reported: profiles.get(peerId)?.nickname || 'unknown', reason, at: new Date().toISOString() });
+    console.warn('[REPORT]', {
+      reporter: profiles.get(socket.id)?.nickname || 'unknown',
+      reported: profiles.get(peerId)?.nickname || 'unknown',
+      reason,
+      at: new Date().toISOString()
+    });
     endChat(socket.id, true);
-    socket.emit('notice', '신고가 접수되었습니다.');
+    socket.emit('notice', '신고 내용이 서버 로그에 기록되었습니다. 운영자가 상시 확인하는 시스템은 아닙니다.');
   });
 
   socket.on('disconnect', () => {

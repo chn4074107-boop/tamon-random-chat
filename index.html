@@ -16,7 +16,14 @@ select.character.neutral{color:#666;background:#f5f5f7;border-color:#ddd}
 select.character option{font-weight:700;background:white}
 button{cursor:pointer;font-weight:700;background:#eeeaff;color:#6555b5;border:0;margin:4px}button.primary{background:#8170d2;color:white}
 #log{height:260px;overflow:auto;background:#faf9fd;border:1px solid #eeeaf5;border-radius:12px;padding:12px;margin:12px 0}
-.msg{background:#efedf6;padding:9px 11px;border-radius:12px;margin:7px 0;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}.mine{margin-left:auto;background:#eae5ff}
+.msg{padding:9px 11px;border-radius:12px;margin:7px 0;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.mine{margin-left:auto}
+.msg.pink{background:#ffe1ed;color:#71314d}
+.msg.blue{background:#dcecff;color:#244c78}
+.msg.green{background:#d9f3e4;color:#285b40}
+.msg.yellow{background:#fff2c9;color:#6b5518}
+.msg.purple{background:#eadfff;color:#543b7b}
+.msg.neutral{background:#efedf6;color:#494653}
 .hidden{display:none}.warn{background:#fff8e8;border:1px solid #f0e2b9;border-radius:12px;padding:11px;color:#755e2b;font-size:12px;line-height:1.6}
 .blocked-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #eeeaf5}
 .blocked-row:last-child{border-bottom:0}.blocked-name{overflow-wrap:anywhere;font-size:14px}
@@ -60,6 +67,16 @@ let currentPeerKey = '';
 const $=id=>document.getElementById(id);
 const STORAGE_KEY='tamon_random_chat_blocked_v1';
 const CLIENT_KEY='tamon_random_chat_client_v1';
+const OSHI_COLORS={
+ '후쿠하라 타몬':'pink',
+ '사카구치 오우리':'blue',
+ '타치바나 케이토':'green',
+ '이시바시 나츠키':'yellow',
+ '카이 린타로':'purple',
+ '키노시타 우타게':'pink',
+ '이노우에 아스카':'yellow',
+ '기타/여러명':'neutral'
+};
 function getClientKey(){
  let key=localStorage.getItem(CLIENT_KEY);
  if(!key){key='u_'+Array.from(crypto.getRandomValues(new Uint8Array(24))).map(v=>v.toString(16).padStart(2,'0')).join('');localStorage.setItem(CLIENT_KEY,key);}
@@ -92,7 +109,14 @@ document.querySelectorAll('select.character').forEach(select=>{
  paintCharacterSelect(select);
  select.addEventListener('change',()=>paintCharacterSelect(select));
 });
-function add(text,mine=false){const d=document.createElement('div');d.className='msg'+(mine?' mine':'');d.textContent=text;$('log').append(d);$('log').scrollTop=$('log').scrollHeight;}
+function add(text,oshi,mine=false){
+ const color=OSHI_COLORS[oshi]||'neutral';
+ const d=document.createElement('div');
+ d.className='msg '+color+(mine?' mine':'');
+ d.textContent=text;
+ $('log').append(d);
+ $('log').scrollTop=$('log').scrollHeight;
+}
 function blockedKeys(){return getBlocked().map(x=>x.key);}
 $('showBlocked').onclick=()=>{$('blockedPanel').classList.toggle('hidden');renderBlocked();};
 $('join').onclick=()=>{
@@ -114,7 +138,7 @@ $('join').onclick=()=>{
   currentPeerKey=d.peerKey||'';
   $('matching').classList.add('hidden');$('chat').classList.remove('hidden');$('peer').textContent=d.peerLabel;$('chatStatus').textContent='연결되었습니다. 개인정보를 공유하지 말고 예의를 지켜 대화해 주세요.';$('log').innerHTML='';
  });
- socket.on('message',d=>add(d.nickname+': '+d.text,d.from==='me'));
+ socket.on('message',d=>add(d.nickname+': '+d.text,d.oshi,d.from==='me'));
  socket.on('peer-left',()=>{$('chatStatus').textContent='상대가 대화를 종료했습니다.';$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});});
  socket.on('search-cancelled',()=>$('matchStatus').textContent='검색을 취소했습니다.');
  socket.on('blocked-list-updated',keys=>{
