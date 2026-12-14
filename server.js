@@ -15,6 +15,9 @@ const lastMessageAt = new Map();
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.static(path.join(__dirname, 'public')));
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
 function removeFromQueue(id) {
