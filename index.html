@@ -12,15 +12,17 @@ select.character.blue{color:#2875c7;background:#eef6ff;border-color:#b8d6f7}
 select.character.green{color:#25845b;background:#effaf4;border-color:#b9e3cc}
 select.character.yellow{color:#96720d;background:#fff9e5;border-color:#ecd88e}
 select.character.purple{color:#8054bd;background:#f6f0ff;border-color:#d8c4f4}
-select.character.neutral{color:#666;background:#f5f5f7;border-color:#ddd} 
+select.character.neutral{color:#666;background:#f5f5f7;border-color:#ddd}
 select.character option{font-weight:700;background:white}
 button{cursor:pointer;font-weight:700;background:#eeeaff;color:#6555b5;border:0;margin:4px}button.primary{background:#8170d2;color:white}
 #log{height:260px;overflow:auto;background:#faf9fd;border:1px solid #eeeaf5;border-radius:12px;padding:12px;margin:12px 0}
 .msg{background:#efedf6;padding:9px 11px;border-radius:12px;margin:7px 0;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}.mine{margin-left:auto;background:#eae5ff}
 .hidden{display:none}.warn{background:#fff8e8;border:1px solid #f0e2b9;border-radius:12px;padding:11px;color:#755e2b;font-size:12px;line-height:1.6}
+.blocked-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #eeeaf5}
+.blocked-row:last-child{border-bottom:0}.blocked-name{overflow-wrap:anywhere;font-size:14px}
 </style></head><body><main>
 <section class="card"><h1>타몬군 지금 어느 쪽?!</h1><p>비공식 팬 커뮤니티 · 랜덤 채팅 테스트</p>
-<div class="warn">실명·학교·전화번호·주소·SNS 계정 등 개인정보를 공유하지 마세요. 불편한 대화는 나가고 운영자에게 알려 주세요. 이 테스트 서버는 공개 운영 전 안전·개인정보 관련 점검이 필요합니다.</div></section>
+<div class="warn">실명·학교·전화번호·주소·SNS 계정 등 개인정보를 공유하지 마세요. 불편한 대화는 대화를 종료하고 차단할 수 있습니다. 이 테스트 서버는 운영자 상시 모니터링·신고 처리 체계가 없으므로 공개 공유 전 안전 점검이 필요합니다.</div></section>
 <section class="card" id="login"><b>입장하기</b>
 <label>닉네임</label><input id="nick" maxlength="12" placeholder="닉네임">
 <label>내 오시</label><select id="myoshi" class="character">
@@ -33,7 +35,7 @@ button{cursor:pointer;font-weight:700;background:#eeeaff;color:#6555b5;border:0;
 <option value="이노우에 아스카" data-color="yellow">이노우에 아스카</option>
 <option value="기타/여러명" data-color="neutral">기타/여러명</option></select>
 <button class="primary" id="join">입장</button><div class="hint" id="loginStatus"></div></section>
-<section class="card hidden" id="matching"><b>대화 상대 찾기</b><p id="matchStatus" class="hint" aria-live="polite">E/YES 찾는중•••</p><p>상대가 접속하면 자동으로 연결됩니다. 선택 랜덤 오시를 고르면 지정한 캐릭터를 좋아하는 사람과 연결할 수 있어요.</p>
+<section class="card hidden" id="matching"><b>대화 상대 찾기</b><p id="matchStatus" class="hint" aria-live="polite">상대 찾는 중...</p><p>상대가 접속하면 자동으로 연결됩니다. 선택 랜덤 오시를 고르면 지정한 캐릭터를 좋아하는 사람과 연결할 수 있어요.</p>
 <label><input type="radio" name="mode" value="random" checked style="width:auto"> 랜덤 오시</label>
 <label><input type="radio" name="mode" value="oshi" style="width:auto"> 선택 랜덤 오시</label>
 <select id="target" class="character">
@@ -45,14 +47,43 @@ button{cursor:pointer;font-weight:700;background:#eeeaff;color:#6555b5;border:0;
 <option value="키노시타 우타게" data-color="pink">키노시타 우타게</option>
 <option value="이노우에 아스카" data-color="yellow">이노우에 아스카</option>
 <option value="기타/여러명" data-color="neutral">기타/여러명</option></select>
-<button class="primary" id="find">다시 찾기</button><button id="cancel">검색 취소</button></section>
+<button class="primary" id="find">다시 찾기</button><button id="cancel">검색 취소</button>
+<button id="showBlocked">차단 목록</button><div id="blockedPanel" class="hidden"><p><b>내가 차단한 이용자</b></p><div id="blockedItems"></div><p class="hint">목록은 이 브라우저에 저장됩니다. 다른 기기에서는 공유되지 않습니다.</p></div>
+</section>
 <section class="card hidden" id="chat"><b id="peer">대화 상대</b><div id="log"></div>
 <input id="message" placeholder="메시지 입력 (최대 500자)" maxlength="500"><button class="primary" id="send">보내기</button>
 <div><button id="leave">대화 나가기</button><button id="block">차단</button><button id="report">신고</button></div><div class="hint" id="chatStatus"></div></section>
 </main>
 <script src="/socket.io/socket.io.js"></script><script>
 let socket;
+let currentPeerKey = '';
 const $=id=>document.getElementById(id);
+const STORAGE_KEY='tamon_random_chat_blocked_v1';
+const CLIENT_KEY='tamon_random_chat_client_v1';
+function getClientKey(){
+ let key=localStorage.getItem(CLIENT_KEY);
+ if(!key){key='u_'+Array.from(crypto.getRandomValues(new Uint8Array(24))).map(v=>v.toString(16).padStart(2,'0')).join('');localStorage.setItem(CLIENT_KEY,key);}
+ return key;
+}
+function getBlocked(){try{const v=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(v)?v.filter(x=>typeof x==='object'&&x.key):[];}catch{return [];}}
+function saveBlocked(list){localStorage.setItem(STORAGE_KEY,JSON.stringify(list));renderBlocked();}
+function renderBlocked(){
+ const root=$('blockedItems');root.innerHTML='';
+ const list=getBlocked();
+ if(!list.length){root.textContent='차단한 이용자가 없습니다.';return;}
+ list.forEach(item=>{
+  const row=document.createElement('div');row.className='blocked-row';
+  const name=document.createElement('span');name.className='blocked-name';name.textContent=item.label||'차단한 이용자';
+  const btn=document.createElement('button');btn.textContent='차단 해제';
+  btn.onclick=()=>{
+   if(!confirm((item.label||'이 이용자')+'의 차단을 해제할까요?'))return;
+   const updated=getBlocked().filter(x=>x.key!==item.key);
+   saveBlocked(updated);
+   if(socket&&socket.connected)socket.emit('unblock',{peerKey:item.key});
+  };
+  row.append(name,btn);root.append(row);
+ });
+}
 function paintCharacterSelect(select){
  const color=select.options[select.selectedIndex]?.dataset.color||'neutral';
  select.className='character '+color;
@@ -61,33 +92,56 @@ document.querySelectorAll('select.character').forEach(select=>{
  paintCharacterSelect(select);
  select.addEventListener('change',()=>paintCharacterSelect(select));
 });
-function add(text, mine=false){const d=document.createElement('div');d.className='msg'+(mine?' mine':'');d.textContent=text;$('log').append(d);$('log').scrollTop=$('log').scrollHeight;}
+function add(text,mine=false){const d=document.createElement('div');d.className='msg'+(mine?' mine':'');d.textContent=text;$('log').append(d);$('log').scrollTop=$('log').scrollHeight;}
+function blockedKeys(){return getBlocked().map(x=>x.key);}
+$('showBlocked').onclick=()=>{$('blockedPanel').classList.toggle('hidden');renderBlocked();};
 $('join').onclick=()=>{
  const nickname=$('nick').value.trim();
  if(!nickname){$('loginStatus').textContent='닉네임을 입력해 주세요.';return;}
  if(socket){socket.disconnect();}
  $('join').disabled=true;$('loginStatus').textContent='서버에 접속하는 중...';
  socket=io();
- socket.on('connect',()=>{socket.emit('profile',{nickname,oshi:$('myoshi').value});});
- socket.on('connect_error',e=>{$('loginStatus').textContent='서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';$('join').disabled=false;});
+ socket.on('connect',()=>{socket.emit('profile',{nickname,oshi:$('myoshi').value,clientKey:getClientKey(),blockedKeys:blockedKeys()});});
+ socket.on('connect_error',()=>{$('loginStatus').textContent='서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';$('join').disabled=false;});
  socket.on('profile-ok',()=>{
   $('login').classList.add('hidden');$('matching').classList.remove('hidden');$('chat').classList.add('hidden');
-  $('matchStatus').textContent='E/YES 찾는중•••';
+  $('matchStatus').textContent='상대 찾는 중...';
   socket.emit('find',{mode:'random',targetOshi:$('target').value});
  });
  socket.on('notice',m=>$('chatStatus').textContent=m);
- socket.on('searching',()=>{$('matchStatus').textContent='E/YES 찾는중•••';});
- socket.on('matched',d=>{$('matching').classList.add('hidden');$('chat').classList.remove('hidden');$('peer').textContent=d.peerLabel;$('chatStatus').textContent='연결되었습니다. 개인정보를 공유하지 말고 예의를 지켜 대화해 주세요.';$('log').innerHTML='';});
+ socket.on('searching',()=>{$('matchStatus').textContent='상대 찾는 중...';});
+ socket.on('matched',d=>{
+  currentPeerKey=d.peerKey||'';
+  $('matching').classList.add('hidden');$('chat').classList.remove('hidden');$('peer').textContent=d.peerLabel;$('chatStatus').textContent='연결되었습니다. 개인정보를 공유하지 말고 예의를 지켜 대화해 주세요.';$('log').innerHTML='';
+ });
  socket.on('message',d=>add(d.nickname+': '+d.text,d.from==='me'));
- socket.on('peer-left',()=>{$('chatStatus').textContent='상대가 대화를 종료했습니다. 새로운 상대를 찾습니다.';$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});});
+ socket.on('peer-left',()=>{$('chatStatus').textContent='상대가 대화를 종료했습니다.';$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});});
  socket.on('search-cancelled',()=>$('matchStatus').textContent='검색을 취소했습니다.');
+ socket.on('blocked-list-updated',keys=>{
+  const known=new Map(getBlocked().map(x=>[x.key,x]));
+  const merged=(keys||[]).map(key=>known.get(key)||{key,label:'차단한 이용자'});
+  saveBlocked(merged);
+ });
  socket.on('disconnect',()=>{$('join').disabled=false;});
 };
-$('find').onclick=()=>{if(!socket)return;const mode=document.querySelector('input[name=mode]:checked').value;socket.emit('find',{mode,targetOshi:$('target').value});$('matchStatus').textContent='E/YES 찾는중•••';};
+$('find').onclick=()=>{if(!socket)return;const mode=document.querySelector('input[name=mode]:checked').value;socket.emit('find',{mode,targetOshi:$('target').value});$('matchStatus').textContent='상대 찾는 중...';};
 $('cancel').onclick=()=>socket&&socket.emit('cancel-search');
 $('send').onclick=()=>{if($('message').value.trim()){socket.emit('message',{text:$('message').value});$('message').value='';}};
 $('message').addEventListener('keydown',e=>{if(e.key==='Enter')$('send').click();});
-$('leave').onclick=()=>{socket.emit('leave');$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});$('matchStatus').textContent='E/YES 찾는중•••';};
-$('block').onclick=()=>{if(confirm('이용자를 차단하고 대화를 종료할까요?')){socket.emit('block');$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});$('matchStatus').textContent='E/YES 찾는중•••';}};
-$('report').onclick=()=>{const reason=prompt('신고 사유를 간단히 적어 주세요.');if(reason){socket.emit('report',{reason});$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});$('matchStatus').textContent='E/YES 찾는중•••';}};
+$('leave').onclick=()=>{if(!socket)return;socket.emit('leave');$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});$('matchStatus').textContent='상대 찾는 중...';};
+$('block').onclick=()=>{
+ if(!socket||!currentPeerKey)return;
+ if(confirm('이 이용자를 차단하고 대화를 종료할까요?')){
+  const list=getBlocked();
+  if(!list.some(x=>x.key===currentPeerKey))list.push({key:currentPeerKey,label:$('peer').textContent||'차단한 이용자'});
+  saveBlocked(list);
+  socket.emit('block');
+  currentPeerKey='';
+  $('chat').classList.add('hidden');$('matching').classList.remove('hidden');
+  socket.emit('find',{mode:'random',targetOshi:$('target').value});
+  $('matchStatus').textContent='상대 찾는 중...';
+ }
+};
+$('report').onclick=()=>{if(!socket)return;const reason=prompt('신고 사유를 간단히 적어 주세요.');if(reason){socket.emit('report',{reason});$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});$('matchStatus').textContent='상대 찾는 중...';}};
+renderBlocked();
 </script></body></html>
