@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>타몬군 지금 어느 쪽?! 팬 채팅</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6fb;color:#29283a;font-family:system-ui,"Noto Sans KR",sans-serif}
+main{max-width:680px;margin:30px auto;padding:16px}.card{background:white;border:1px solid #e9e7f0;border-radius:18px;padding:20px;margin-bottom:14px}
+h1{font-size:22px;margin:0 0 6px}p,.hint{color:#77758a;font-size:13px;line-height:1.6}
+input,select,button{font:inherit;border-radius:11px;padding:11px;border:1px solid #e5e2ed}input,select{width:100%;margin:6px 0 12px}
+select.character{font-weight:700;border-width:1.5px}
+select.character.pink{color:#d94f91;background:#fff0f6;border-color:#f3b4d0}
+select.character.blue{color:#2875c7;background:#eef6ff;border-color:#b8d6f7}
+select.character.green{color:#25845b;background:#effaf4;border-color:#b9e3cc}
+select.character.yellow{color:#96720d;background:#fff9e5;border-color:#ecd88e}
+select.character.purple{color:#8054bd;background:#f6f0ff;border-color:#d8c4f4}
+select.character.neutral{color:#666;background:#f5f5f7;border-color:#ddd} 
+select.character option{font-weight:700;background:white}
+button{cursor:pointer;font-weight:700;background:#eeeaff;color:#6555b5;border:0;margin:4px}button.primary{background:#8170d2;color:white}
+#log{height:260px;overflow:auto;background:#faf9fd;border:1px solid #eeeaf5;border-radius:12px;padding:12px;margin:12px 0}
+.msg{background:#efedf6;padding:9px 11px;border-radius:12px;margin:7px 0;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}.mine{margin-left:auto;background:#eae5ff}
+.hidden{display:none}.warn{background:#fff8e8;border:1px solid #f0e2b9;border-radius:12px;padding:11px;color:#755e2b;font-size:12px;line-height:1.6}
+</style></head><body><main>
+<section class="card"><h1>타몬군 지금 어느 쪽?!</h1><p>비공식 팬 커뮤니티 · 랜덤 채팅 테스트</p>
+<div class="warn">실명·학교·전화번호·주소·SNS 계정 등 개인정보를 공유하지 마세요. 불편한 대화는 나가고 운영자에게 알려 주세요. 이 테스트 서버는 공개 운영 전 안전·개인정보 관련 점검이 필요합니다.</div></section>
+<section class="card" id="login"><b>입장하기</b>
+<label>닉네임</label><input id="nick" maxlength="12" placeholder="닉네임">
+<label>내 오시</label><select id="myoshi" class="character">
+<option value="후쿠하라 타몬" data-color="pink">후쿠하라 타몬</option>
+<option value="사카구치 오우리" data-color="blue">사카구치 오우리</option>
+<option value="타치바나 케이토" data-color="green">타치바나 케이토</option>
+<option value="이시바시 나츠키" data-color="yellow">이시바시 나츠키</option>
+<option value="카이 린타로" data-color="purple">카이 린타로</option>
+<option value="키노시타 우타게" data-color="pink">키노시타 우타게</option>
+<option value="이노우에 아스카" data-color="yellow">이노우에 아스카</option>
+<option value="기타/여러명" data-color="neutral">기타/여러명</option></select>
+<button class="primary" id="join">입장</button><div class="hint" id="loginStatus"></div></section>
+<section class="card hidden" id="matching"><b>대화 상대 찾기</b><p id="matchStatus" class="hint" aria-live="polite">E/YES 찾는중•••</p><p>상대가 접속하면 자동으로 연결됩니다. 선택 랜덤 오시를 고르면 지정한 캐릭터를 좋아하는 사람과 연결할 수 있어요.</p>
+<label><input type="radio" name="mode" value="random" checked style="width:auto"> 랜덤 오시</label>
+<label><input type="radio" name="mode" value="oshi" style="width:auto"> 선택 랜덤 오시</label>
+<select id="target" class="character">
+<option value="후쿠하라 타몬" data-color="pink">후쿠하라 타몬</option>
+<option value="사카구치 오우리" data-color="blue">사카구치 오우리</option>
+<option value="타치바나 케이토" data-color="green">타치바나 케이토</option>
+<option value="이시바시 나츠키" data-color="yellow">이시바시 나츠키</option>
+<option value="카이 린타로" data-color="purple">카이 린타로</option>
+<option value="키노시타 우타게" data-color="pink">키노시타 우타게</option>
+<option value="이노우에 아스카" data-color="yellow">이노우에 아스카</option>
+<option value="기타/여러명" data-color="neutral">기타/여러명</option></select>
+<button class="primary" id="find">다시 찾기</button><button id="cancel">검색 취소</button></section>
+<section class="card hidden" id="chat"><b id="peer">대화 상대</b><div id="log"></div>
+<input id="message" placeholder="메시지 입력 (최대 500자)" maxlength="500"><button class="primary" id="send">보내기</button>
+<div><button id="leave">대화 나가기</button><button id="block">차단</button><button id="report">신고</button></div><div class="hint" id="chatStatus"></div></section>
+</main>
+<script src="/socket.io/socket.io.js"></script><script>
+let socket;
+const $=id=>document.getElementById(id);
+function paintCharacterSelect(select){
+ const color=select.options[select.selectedIndex]?.dataset.color||'neutral';
+ select.className='character '+color;
+}
+document.querySelectorAll('select.character').forEach(select=>{
+ paintCharacterSelect(select);
+ select.addEventListener('change',()=>paintCharacterSelect(select));
+});
+function add(text, mine=false){const d=document.createElement('div');d.className='msg'+(mine?' mine':'');d.textContent=text;$('log').append(d);$('log').scrollTop=$('log').scrollHeight;}
+$('join').onclick=()=>{
+ const nickname=$('nick').value.trim();
+ if(!nickname){$('loginStatus').textContent='닉네임을 입력해 주세요.';return;}
+ if(socket){socket.disconnect();}
+ $('join').disabled=true;$('loginStatus').textContent='서버에 접속하는 중...';
+ socket=io();
+ socket.on('connect',()=>{socket.emit('profile',{nickname,oshi:$('myoshi').value});});
+ socket.on('connect_error',e=>{$('loginStatus').textContent='서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';$('join').disabled=false;});
+ socket.on('profile-ok',()=>{
+  $('login').classList.add('hidden');$('matching').classList.remove('hidden');$('chat').classList.add('hidden');
+  $('matchStatus').textContent='E/YES 찾는중•••';
+  socket.emit('find',{mode:'random',targetOshi:$('target').value});
+ });
+ socket.on('notice',m=>$('chatStatus').textContent=m);
+ socket.on('searching',()=>{$('matchStatus').textContent='E/YES 찾는중•••';});
+ socket.on('matched',d=>{$('matching').classList.add('hidden');$('chat').classList.remove('hidden');$('peer').textContent=d.peerLabel;$('chatStatus').textContent='연결되었습니다. 개인정보를 공유하지 말고 예의를 지켜 대화해 주세요.';$('log').innerHTML='';});
+ socket.on('message',d=>add(d.nickname+': '+d.text,d.from==='me'));
+ socket.on('peer-left',()=>{$('chatStatus').textContent='상대가 대화를 종료했습니다. 새로운 상대를 찾습니다.';$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});});
+ socket.on('search-cancelled',()=>$('matchStatus').textContent='검색을 취소했습니다.');
+ socket.on('disconnect',()=>{$('join').disabled=false;});
+};
+$('find').onclick=()=>{if(!socket)return;const mode=document.querySelector('input[name=mode]:checked').value;socket.emit('find',{mode,targetOshi:$('target').value});$('matchStatus').textContent='E/YES 찾는중•••';};
+$('cancel').onclick=()=>socket&&socket.emit('cancel-search');
+$('send').onclick=()=>{if($('message').value.trim()){socket.emit('message',{text:$('message').value});$('message').value='';}};
+$('message').addEventListener('keydown',e=>{if(e.key==='Enter')$('send').click();});
+$('leave').onclick=()=>{socket.emit('leave');$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});$('matchStatus').textContent='E/YES 찾는중•••';};
+$('block').onclick=()=>{if(confirm('이용자를 차단하고 대화를 종료할까요?')){socket.emit('block');$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});$('matchStatus').textContent='E/YES 찾는중•••';}};
+$('report').onclick=()=>{const reason=prompt('신고 사유를 간단히 적어 주세요.');if(reason){socket.emit('report',{reason});$('chat').classList.add('hidden');$('matching').classList.remove('hidden');socket.emit('find',{mode:'random',targetOshi:$('target').value});$('matchStatus').textContent='E/YES 찾는중•••';}};
+</script></body></html>
